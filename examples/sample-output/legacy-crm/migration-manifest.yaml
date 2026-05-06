@@ -1,0 +1,68 @@
+app_name: legacy-crm
+app_type: tomcat
+java_version: '11'
+version: 1.0.0
+source_host: 10.0.1.51
+source_pid: 23456
+source_install_dir: null
+artifact_path: null
+context_path: /
+heap_min: 256m
+heap_max: 512m
+jvm_opts: []
+system_properties: {}
+spring_profiles: []
+ports:
+- container_port: 8080
+  protocol: TCP
+  name: http
+  service_port: 8080
+env_vars:
+  JAVA_OPTS: -Xms256m -Xmx512m
+config_properties: {}
+secret_properties: {}
+config_files:
+  /opt/tomcat/conf/server.xml: <Server><Service><Connector port="8080"/></Service></Server>
+  /opt/tomcat/conf/context.xml: <Context><Resource name="jdbc/CrmDS"/></Context>
+datasources: []
+tls:
+  enabled: false
+  keystore_path: null
+  keystore_type: JKS
+  keystore_password_env: null
+  truststore_path: null
+  certificate_secret: null
+namespace: crm-prod
+image_repo: quay.io/myorg
+health:
+  liveness_path: /actuator/health/liveness
+  readiness_path: /actuator/health/readiness
+  startup_path: /actuator/health
+  liveness_initial_delay: 30
+  readiness_initial_delay: 15
+  period_seconds: 10
+  failure_threshold: 3
+resources:
+  cpu_request: 250m
+  cpu_limit: 1000m
+  memory_request: 512Mi
+  memory_limit: 1Gi
+  replicas: 1
+  hpa_enabled: false
+  hpa_min_replicas: 1
+  hpa_max_replicas: 5
+  hpa_cpu_threshold: 70
+risk: medium
+issues:
+- severity: warning
+  code: JNDI_DATASOURCE
+  message: JNDI datasource must be converted
+  detail: null
+notes: []
+tomcat_version: 10.1.19
+tomcat_connector_protocol: HTTP/1.1
+tomcat_max_threads: 200
+tomcat_base_dir: /opt/tomcat
+tomcat_webapps:
+- ROOT.war
+- crm.war

@@ -1,0 +1,49 @@
+# ── Build stage ───────────────────────────────────────────────────────────────
+FROM registry.access.redhat.com/ubi9/openjdk-17:latest AS builder
+WORKDIR /build
+
+COPY --chown=185:0 payment-service-2.3.1.jar app.jar
+
+# Extract Spring Boot layered jar for optimal layer caching
+RUN java -Djarmode=tools -jar app.jar extract --layers --launcher --destination /build/extracted
+
+# ── Runtime image ─────────────────────────────────────────────────────────────
+FROM registry.access.redhat.com/ubi9/openjdk-17:latest
+
+LABEL app="payment-service" \
+      version="1.0.0" \
+      migrated-from="10.0.1.50"
+
+USER 185
+WORKDIR /app
+
+# Spring Boot layered copy (maximises layer reuse on updates)
+COPY --from=builder --chown=185:0 /build/extracted/dependencies/          ./
+COPY --from=builder --chown=185:0 /build/extracted/spring-boot-loader/    ./
+COPY --from=builder --chown=185:0 /build/extracted/snapshot-dependencies/ ./
+COPY --from=builder --chown=185:0 /build/extracted/application/           ./
+
+# JVM tuning — preserved from source VM
+ENV JAVA_TOOL_OPTIONS="-Dapp.feature.payments=true \
+  -Xms512m \
+  -Xmx1g \
+  -XX:+UseContainerSupport \
+  -XX:MaxRAMPercentage=75.0 \
+  -Djava.security.egd=file:/dev/./urandom"
+
+ENV SPRING_PROFILES_ACTIVE="prod,cloud"
+
+# Non-secret application config is mounted from ConfigMap at /config
+ENV SPRING_CONFIG_ADDITIONAL_LOCATION=optional:file:/config/
+
+ENV APP_ENV="production"
+ENV LOG_LEVEL="INFO"
+
+# Datasource: primary — password from Secret
+ENV SPRING_DATASOURCE_URL="jdbc:postgresql://db.internal:5432/payments"
+ENV SPRING_DATASOURCE_USERNAME="payapp"
+
+ENV JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS} -Dapp.feature.payments=true"
+
+EXPOSE 8080 8090 
+ENTRYPOINT ["java", "org.springframework.boot.loader.launch.JarLauncher"]

@@ -1,0 +1,52 @@
+# ── Base image ────────────────────────────────────────────────────────────────
+FROM registry.access.redhat.com/ubi9/openjdk-11:latest AS builder
+
+USER root
+
+# Install Tomcat
+ARG TOMCAT_VERSION=10.1.19
+ARG TOMCAT_MAJOR=10
+RUN curl -fsSL \
+    "https://downloads.apache.org/tomcat/tomcat-${TOMCAT_MAJOR}/v${TOMCAT_VERSION}/bin/apache-tomcat-${TOMCAT_VERSION}.tar.gz" \
+    -o /tmp/tomcat.tar.gz \
+    && tar -xzf /tmp/tomcat.tar.gz -C /opt \
+    && mv /opt/apache-tomcat-${TOMCAT_VERSION} /opt/tomcat \
+    && rm /tmp/tomcat.tar.gz
+
+# Copy application WAR(s)
+COPY --chown=185:0 ROOT.war /opt/tomcat/webapps/
+COPY --chown=185:0 crm.war /opt/tomcat/webapps/
+
+# Copy Tomcat configuration (preserved from source VM)
+COPY --chown=185:0 config/server.xml      /opt/tomcat/conf/server.xml
+COPY --chown=185:0 config/context.xml     /opt/tomcat/conf/context.xml
+
+
+# ── Runtime image ─────────────────────────────────────────────────────────────
+FROM registry.access.redhat.com/ubi9/openjdk-11:latest
+
+LABEL app="legacy-crm" \
+      version="1.0.0" \
+      migrated-from="10.0.1.51"
+
+USER root
+COPY --from=builder --chown=185:0 /opt/tomcat /opt/tomcat
+USER 185
+
+# JVM tuning — preserved from source VM
+ENV JAVA_TOOL_OPTIONS=" \
+  -Xms256m \
+  -Xmx512m \
+  -XX:+UseContainerSupport \
+  -XX:MaxRAMPercentage=75.0 \
+  -Djava.security.egd=file:/dev/./urandom"
+
+ENV JAVA_OPTS="-Xms256m -Xmx512m"
+
+
+
+EXPOSE 8080 
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+  CMD curl -sf http://localhost:8080/actuator/health/liveness || exit 1
+
+ENTRYPOINT ["/opt/tomcat/bin/catalina.sh", "run"]

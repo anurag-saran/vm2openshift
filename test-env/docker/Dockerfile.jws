@@ -1,0 +1,87 @@
+FROM eclipse-temurin:17-jdk-jammy AS builder
+
+WORKDIR /build/payments
+COPY war-apps/payments-src/pom.xml .
+COPY war-apps/payments-src/src/ src/
+RUN apt-get update -qq && apt-get install -y -qq maven && \
+    mvn -q package -DskipTests
+
+ARG TOMCAT_VERSION=9.0.87
+RUN apt-get install -y -qq wget && \
+    wget -q "https://downloads.apache.org/tomcat/tomcat-9/v${TOMCAT_VERSION}/bin/apache-tomcat-${TOMCAT_VERSION}.tar.gz" \
+      -O /tmp/tomcat.tar.gz && \
+    tar -xzf /tmp/tomcat.tar.gz -C /opt && \
+    mv /opt/apache-tomcat-${TOMCAT_VERSION} /opt/tomcat && \
+    wget -q "https://jdbc.postgresql.org/download/postgresql-42.7.3.jar" \
+      -O /opt/tomcat/lib/postgresql.jar
+
+# ── Runtime — Red Hat JWS-style layout ───────────────────────────────────────
+FROM eclipse-temurin:17-jre-jammy
+
+LABEL app="jws-payments" type="jws" version="5.5.1" \
+      description="JBoss Web Server 5 — Payment Processing"
+
+RUN apt-get update -qq && apt-get install -y -qq curl && rm -rf /var/lib/apt/lists/*
+RUN useradd -r -u 185 -g root jws
+
+# Simulate JWS directory layout (/opt/rh/jws5/root/usr/share/tomcat)
+RUN mkdir -p /opt/rh/jws5/root/usr/share/tomcat \
+             /opt/rh/jws5/root/etc/tomcat \
+             /etc/sysconfig /etc/vault/jws-vault
+
+COPY --from=builder --chown=185:0 /opt/tomcat /opt/rh/jws5/root/usr/share/tomcat
+COPY --from=builder --chown=185:0 \
+     /build/payments/target/payments.war \
+     /opt/rh/jws5/root/usr/share/tomcat/webapps/
+
+# Remove default webapps
+RUN rm -rf /opt/rh/jws5/root/usr/share/tomcat/webapps/ROOT \
+           /opt/rh/jws5/root/usr/share/tomcat/webapps/docs \
+           /opt/rh/jws5/root/usr/share/tomcat/webapps/examples \
+           /opt/rh/jws5/root/usr/share/tomcat/webapps/host-manager
+
+# Inject JWS configs
+COPY tomcat-instances/jws-payments/conf/server.xml \
+     /opt/rh/jws5/root/usr/share/tomcat/conf/server.xml
+COPY tomcat-instances/jws-payments/conf/context.xml \
+     /opt/rh/jws5/root/usr/share/tomcat/conf/context.xml
+
+# Simulate /etc/sysconfig/jws5-tomcat (read by scanner)
+RUN cat > /etc/sysconfig/jws5-tomcat << 'EOF'
+CATALINA_HOME=/opt/rh/jws5/root/usr/share/tomcat
+CATALINA_BASE=/opt/rh/jws5/root/usr/share/tomcat
+JAVA_HOME=/opt/java/openjdk
+CATALINA_OPTS="-Xms2g -Xmx4g -XX:+UseG1GC -XX:G1HeapRegionSize=32m \
+  -XX:MaxGCPauseMillis=100 -Dpayments.pci.mode=strict \
+  -Dpayments.gateway.url=https://gateway.payments.internal/v3 \
+  -Dpayments.vault.dir=/etc/vault/jws-vault \
+  -Dpayments.keystore=/etc/ssl/test-apps/keystore.jks \
+  -Dpayments.keystore.password=keystorePass123 \
+  -Djava.security.egd=file:/dev/./urandom"
+EOF
+
+# Simulate rpm -qa returning JWS packages
+RUN cat > /usr/local/bin/rpm << 'EOF'
+#!/bin/bash
+if [[ "$*" == *"-qa"* ]]; then
+  echo "jws5-tomcat-9.0.70-1.redhat.jws5.el8.noarch"
+  echo "jws5-tomcat-native-1.2.31-1.redhat.jws5.el8.x86_64"
+  echo "jws5-tomcat-vault-1.1.8-2.redhat.jws5.el8.noarch"
+  echo "jws5-1.1-3.el8.noarch"
+fi
+EOF
+RUN chmod +x /usr/local/bin/rpm
+
+RUN mkdir -p /var/log/jws-payments && \
+    chown -R 185:0 /opt/rh/jws5 /var/log/jws-payments /etc/sysconfig
+
+USER 185
+ENV CATALINA_HOME=/opt/rh/jws5/root/usr/share/tomcat
+ENV CATALINA_BASE=/opt/rh/jws5/root/usr/share/tomcat
+
+EXPOSE 7080 7443
+
+HEALTHCHECK --interval=30s --timeout=10s --start-period=90s --retries=3 \
+  CMD curl -sf http://localhost:7080/payments/ || exit 1
+
+CMD ["/opt/rh/jws5/root/usr/share/tomcat/bin/catalina.sh", "run"]

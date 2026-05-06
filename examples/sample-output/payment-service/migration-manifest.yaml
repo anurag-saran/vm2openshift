@@ -1,0 +1,81 @@
+app_name: payment-service
+app_type: spring_boot
+java_version: '17'
+version: 1.0.0
+source_host: 10.0.1.50
+source_pid: 12345
+source_install_dir: null
+artifact_path: /opt/apps/payment-service-2.3.1.jar
+context_path: /api
+heap_min: 512m
+heap_max: 1g
+jvm_opts:
+- -Dapp.feature.payments=true
+system_properties:
+  app.feature.payments: 'true'
+spring_profiles:
+- prod
+- cloud
+ports:
+- container_port: 8080
+  protocol: TCP
+  name: http
+  service_port: 8080
+- container_port: 8090
+  protocol: TCP
+  name: management
+  service_port: 8090
+env_vars:
+  APP_ENV: production
+  LOG_LEVEL: INFO
+config_properties:
+  spring.datasource.hikari.maximum-pool-size: '20'
+  management.endpoints.web.exposure.include: health,info,metrics
+  server.servlet.context-path: /api
+secret_properties:
+  SPRING_DATASOURCE_PASSWORD: s3cr3t!
+config_files: {}
+datasources:
+- name: primary
+  url: jdbc:postgresql://db.internal:5432/payments
+  username: payapp
+  driver_class: org.postgresql.Driver
+  max_pool_size: 20
+  min_pool_size: 2
+  jndi_name: null
+  secret_ref: payment-service-db-secret
+tls:
+  enabled: false
+  keystore_path: null
+  keystore_type: JKS
+  keystore_password_env: null
+  truststore_path: null
+  certificate_secret: null
+namespace: payments-prod
+image_repo: quay.io/myorg
+health:
+  liveness_path: /actuator/health/liveness
+  readiness_path: /actuator/health/readiness
+  startup_path: /actuator/health
+  liveness_initial_delay: 30
+  readiness_initial_delay: 15
+  period_seconds: 10
+  failure_threshold: 3
+resources:
+  cpu_request: 500m
+  cpu_limit: 2000m
+  memory_request: 768Mi
+  memory_limit: 1280Mi
+  replicas: 1
+  hpa_enabled: true
+  hpa_min_replicas: 1
+  hpa_max_replicas: 8
+  hpa_cpu_threshold: 70
+risk: low
+issues: []
+notes: []
+tomcat_version: null
+tomcat_connector_protocol: HTTP/1.1
+tomcat_max_threads: 200
+tomcat_base_dir: null
+tomcat_webapps: []

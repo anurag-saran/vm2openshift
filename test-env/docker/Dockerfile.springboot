@@ -1,0 +1,26 @@
+ARG JAVA_VERSION=17
+FROM eclipse-temurin:${JAVA_VERSION}-jdk-jammy AS builder
+WORKDIR /build
+COPY pom.xml .
+RUN mvn -q dependency:go-offline -f pom.xml 2>/dev/null || true
+COPY src/ src/
+RUN mvn -q package -DskipTests
+
+ARG APP_NAME=app
+ARG APP_VERSION=1.0.0
+FROM eclipse-temurin:${JAVA_VERSION}-jre-jammy
+LABEL app="${APP_NAME}" version="${APP_VERSION}"
+
+RUN apt-get update -qq && apt-get install -y -qq curl && rm -rf /var/lib/apt/lists/*
+RUN useradd -r -u 185 -g root appuser
+USER 185
+WORKDIR /app
+
+COPY --from=builder --chown=185:0 /build/target/*.jar app.jar
+RUN java -Djarmode=tools -jar app.jar extract --layers --launcher --destination /app/extracted 2>/dev/null \
+ || java -Djarmode=layertools -jar app.jar extract --destination /app/extracted 2>/dev/null \
+ || cp app.jar /app/extracted/app.jar
+
+EXPOSE 8080 8081 8082 8083 8091 8092 8093
+
+ENTRYPOINT ["java", "-jar", "app.jar"]

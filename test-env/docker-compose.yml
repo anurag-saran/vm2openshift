@@ -1,0 +1,238 @@
+version: '3.9'
+# =============================================================================
+# docker-compose.yml — Test VM simulation using containers
+# Run this when you don't have a full VM, or want to test on any machine.
+#
+# Usage:
+#   docker compose up -d --build
+#   python main.py scan --host localhost --ssh-port 2222 --ssh-user testuser
+# =============================================================================
+
+services:
+
+  # ── PostgreSQL ────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: testvm-postgres
+    environment:
+      POSTGRES_USER: testapp
+      POSTGRES_PASSWORD: testpass123
+      POSTGRES_MULTIPLE_DATABASES: inventory,orders,analytics,crm,payments
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./docker/postgres-init.sh:/docker-entrypoint-initdb.d/init.sh
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U testapp"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Spring Boot: inventory-service ───────────────────────────────────────
+  inventory-service:
+    build:
+      context: ./spring-apps/inventory-service
+      dockerfile: ../../docker/Dockerfile.springboot
+      args:
+        APP_NAME: inventory-service
+        APP_VERSION: "2.4.1"
+        JAVA_VERSION: "17"
+    container_name: testvm-inventory
+    ports:
+      - "8081:8081"
+      - "8091:8091"
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SERVER_PORT: "8081"
+      MANAGEMENT_PORT: "8091"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/inventory
+      SPRING_DATASOURCE_USERNAME: testapp
+      SPRING_DATASOURCE_PASSWORD: testpass123
+      APP_ENV: production
+      APP_REGION: us-east-1
+      SSL_ENABLED: "false"
+      REDIS_HOST: redis
+      LOG_DIR: /var/log/inventory-service
+      JAVA_TOOL_OPTIONS: >-
+        -Xms512m -Xmx1g
+        -XX:MetaspaceSize=256m -XX:MaxMetaspaceSize=512m
+        -XX:+UseG1GC -XX:MaxGCPauseMillis=200
+        -XX:+UseStringDeduplication
+        -Dapp.environment=production
+        -Dapp.region=us-east-1
+        -Dapp.feature.audit=true
+        -Dspring.config.additional-location=optional:file:/etc/testcorp/inventory/
+    volumes:
+      - ./docker/certs:/etc/ssl/test-apps:ro
+      - ./config/inventory:/etc/testcorp/inventory:ro
+      - inventory-logs:/var/log/inventory-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8091/actuator/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  # ── Spring Boot: order-management ────────────────────────────────────────
+  order-management:
+    build:
+      context: ./spring-apps/order-management
+      dockerfile: ../../docker/Dockerfile.springboot
+      args:
+        APP_NAME: order-management
+        APP_VERSION: "1.8.5"
+        JAVA_VERSION: "17"
+    container_name: testvm-orders
+    ports:
+      - "8082:8082"
+      - "8092:8092"
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SERVER_PORT: "8082"
+      MANAGEMENT_PORT: "8092"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/orders
+      SPRING_DATASOURCE_USERNAME: testapp
+      SPRING_DATASOURCE_PASSWORD: testpass123
+      SPRING_CONFIG_LOCATION: "optional:classpath:/,optional:file:/etc/testcorp/order-management/"
+      RABBITMQ_HOST: localhost
+      RABBITMQ_USER: guest
+      RABBITMQ_PASS: guest
+      FRAUD_SERVICE_URL: http://localhost:9090/fraud
+      FRAUD_API_KEY: fraud-dev-key
+      INVOICE_TEMPLATE: /tmp/invoice-template.pdf
+      EXPORT_DIR: /tmp/order-exports
+      LOG_DIR: /var/log/order-management
+      JAVA_TOOL_OPTIONS: >-
+        -Xms768m -Xmx1536m
+        -XX:+UseG1GC -XX:G1HeapRegionSize=16m
+        -XX:MaxGCPauseMillis=150
+        -Dapp.environment=production
+        -Dspring.rabbitmq.listener.simple.concurrency=3
+    volumes:
+      - ./docker/certs:/etc/ssl/test-apps:ro
+      - ./config/order-management:/etc/testcorp/order-management:ro
+      - order-logs:/var/log/order-management
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # ── Spring Boot: analytics-service ───────────────────────────────────────
+  analytics-service:
+    build:
+      context: ./spring-apps/analytics-service
+      dockerfile: ../../docker/Dockerfile.springboot
+      args:
+        APP_NAME: analytics-service
+        APP_VERSION: "3.1.0"
+        JAVA_VERSION: "17"
+    container_name: testvm-analytics
+    ports:
+      - "8083:8083"
+      - "8093:8093"
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SERVER_PORT: "8083"
+      MANAGEMENT_PORT: "8093"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/analytics
+      SPRING_DATASOURCE_USERNAME: testapp
+      SPRING_DATASOURCE_PASSWORD: testpass123
+      MAIL_HOST: mailhog
+      MAIL_PORT: "1025"
+      MAIL_USER: analytics@testcorp.internal
+      MAIL_PASSWORD: ""
+      ES_HOSTS: http://elasticsearch:9200
+      ES_USER: ""
+      ES_PASSWORD: ""
+      LOG_DIR: /var/log/analytics-service
+      JAVA_TOOL_OPTIONS: >-
+        -Xms256m -Xmx512m
+        -XX:+UseG1GC
+        -Dapp.environment=production
+        -Dapp.reporting.outputRoot=/var/reports/analytics
+    volumes:
+      - ./docker/certs:/etc/ssl/test-apps:ro
+      - analytics-logs:/var/log/analytics-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # ── Tomcat CRM (port 8090) ────────────────────────────────────────────────
+  tomcat-crm:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.tomcat-crm
+    container_name: testvm-tomcat-crm
+    ports:
+      - "8090:8090"
+      - "8443:8443"
+    environment:
+      CATALINA_HOME: /opt/tomcat
+      CATALINA_BASE: /opt/tomcat
+      JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
+    volumes:
+      - ./docker/certs:/etc/ssl/test-apps:ro
+      - tomcat-crm-logs:/var/log/tomcat-crm
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # ── Tomcat Legacy (port 9090) ─────────────────────────────────────────────
+  tomcat-legacy:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.tomcat-legacy
+    container_name: testvm-tomcat-legacy
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./docker/certs:/etc/ssl/test-apps:ro
+      - tomcat-legacy-logs:/var/log/tomcat-legacy
+
+  # ── JWS Payments (port 7080) ──────────────────────────────────────────────
+  jws-payments:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.jws
+    container_name: testvm-jws-payments
+    ports:
+      - "7080:7080"
+      - "7443:7443"
+    environment:
+      CATALINA_HOME: /opt/rh/jws5/root/usr/share/tomcat
+    volumes:
+      - ./docker/certs:/etc/ssl/test-apps:ro
+      - jws-logs:/var/log/jws-payments
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # ── Support services ──────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: testvm-redis
+    ports:
+      - "6379:6379"
+
+  mailhog:
+    image: mailhog/mailhog:latest
+    container_name: testvm-mailhog
+    ports:
+      - "1025:1025"
+      - "8025:8025"  # MailHog web UI
+
+volumes:
+  postgres-data:
+  inventory-logs:
+  order-logs:
+  analytics-logs:
+  tomcat-crm-logs:
+  tomcat-legacy-logs:
+  jws-logs:
+
+networks:
+  default:
+    name: testvm-net

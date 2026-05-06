@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: legacy-crm
+  namespace: crm-prod
+  labels:
+    app: legacy-crm
+    app.kubernetes.io/managed-by: vm2openshift
+spec:
+  selector:
+    app: legacy-crm
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+      protocol: TCP
+  type: ClusterIP

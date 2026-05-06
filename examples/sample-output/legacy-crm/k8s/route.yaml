@@ -1,0 +1,19 @@
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: legacy-crm
+  namespace: crm-prod
+  labels:
+    app: legacy-crm
+    app.kubernetes.io/managed-by: vm2openshift
+spec:
+  to:
+    kind: Service
+    name: legacy-crm
+    weight: 100
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
+  wildcardPolicy: None

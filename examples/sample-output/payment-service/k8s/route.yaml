@@ -1,0 +1,20 @@
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: payment-service
+  namespace: payments-prod
+  labels:
+    app: payment-service
+    app.kubernetes.io/managed-by: vm2openshift
+spec:
+  to:
+    kind: Service
+    name: payment-service
+    weight: 100
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
+  path: /api
+  wildcardPolicy: None

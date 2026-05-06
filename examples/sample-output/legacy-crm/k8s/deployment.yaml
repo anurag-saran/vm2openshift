@@ -1,0 +1,91 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: legacy-crm
+  namespace: crm-prod
+  labels:
+    app: legacy-crm
+    version: "1.0.0"
+    app.kubernetes.io/managed-by: vm2openshift
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: legacy-crm
+  template:
+    metadata:
+      labels:
+        app: legacy-crm
+        version: "1.0.0"
+    spec:
+      # Spread pods across nodes for HA
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: legacy-crm
+
+      containers:
+        - name: legacy-crm
+          image: quay.io/myorg/crm-prod/legacy-crm:1.0.0
+          imagePullPolicy: Always
+
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
+
+          # ── Health probes ──────────────────────────────────────────────────
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            failureThreshold: 3
+
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8080
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            failureThreshold: 3
+
+          startupProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8080
+            failureThreshold: 30
+            periodSeconds: 10
+
+          # ── Environment — secrets injected as env vars ─────────────────────
+          env:
+            - name: JAVA_TOOL_OPTIONS
+              value: "-Xms256m -Xmx512m -XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0"
+
+          # ── Volume mounts ─────────────────────────────────────────────────
+          volumeMounts:
+            - name: app-config
+              mountPath: /config
+              readOnly: true
+            - name: tmp-dir
+              mountPath: /tmp
+
+      # ── Volumes ───────────────────────────────────────────────────────────
+      volumes:
+        - name: app-config
+          configMap:
+            name: legacy-crm-config
+        - name: tmp-dir
+          emptyDir: {}

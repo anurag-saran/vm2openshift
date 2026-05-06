@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: legacy-crm-config
+  namespace: crm-prod
+  labels:
+    app: legacy-crm
+    app.kubernetes.io/managed-by: vm2openshift
+data:
+  server.xml: |
+      <Server><Service><Connector port="8080"/></Service></Server>
+  context.xml: |
+      <Context><Resource name="jdbc/CrmDS"/></Context>
+  JAVA_OPTS: "-Xms256m -Xmx512m"

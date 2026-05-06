@@ -1,0 +1,52 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+.venv/
+venv/
+env/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+
+# Tool output (generated artifacts — not committed)
+tool/output/
+test-env/scan-output/
+
+# Secrets — never commit
+secrets.env
+*.env.local
+secrets/
+*.jks
+*.p12
+*.pfx
+*.key
+*.pem
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+
+# Logs
+*.log
+*.hprof
+
+# Java build artifacts (test-env)
+test-env/**/target/
+test-env/**/*.class
+test-env/**/*.war
+test-env/**/*.jar
+
+# Docker
+test-env/.docker/
+
+# Terraform / Ansible (if added later)
+*.tfstate
+*.tfstate.backup
+.terraform/

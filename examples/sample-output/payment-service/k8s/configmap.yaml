@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: payment-service-config
+  namespace: payments-prod
+  labels:
+    app: payment-service
+    app.kubernetes.io/managed-by: vm2openshift
+data:
+  application.properties: |
+    spring.datasource.hikari.maximum-pool-size=20
+    management.endpoints.web.exposure.include=health,info,metrics
+    server.servlet.context-path=/api
+  APP_ENV: "production"
+  LOG_LEVEL: "INFO"
